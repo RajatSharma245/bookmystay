@@ -1,9 +1,9 @@
 /**
  * Book My Stay Application
  *
- * Demonstrates Use Case 6:
+ * Use Case 6: Reservation Confirmation & Room Allocation
  * - FIFO booking processing
- * - Room allocation with unique IDs
+ * - Unique room ID assignment
  * - Prevent double booking using Set
  * - Inventory synchronization
  *
@@ -13,36 +13,7 @@
 
 import java.util.*;
 
-// -------------------- ROOM DOMAIN --------------------
-abstract class Room {
-    private String roomType;
-    private int beds;
-    private double price;
-
-    public Room(String roomType, int beds, double price) {
-        this.roomType = roomType;
-        this.beds = beds;
-        this.price = price;
-    }
-
-    public String getRoomType() { return roomType; }
-    public int getBeds() { return beds; }
-    public double getPrice() { return price; }
-}
-
-class SingleRoom extends Room {
-    public SingleRoom() { super("Single Room", 1, 2000); }
-}
-
-class DoubleRoom extends Room {
-    public DoubleRoom() { super("Double Room", 2, 3500); }
-}
-
-class SuiteRoom extends Room {
-    public SuiteRoom() { super("Suite Room", 3, 6000); }
-}
-
-// -------------------- INVENTORY --------------------
+// -------------------- INVENTORY SERVICE --------------------
 class RoomInventory {
 
     private Map<String, Integer> inventory = new HashMap<>();
@@ -53,24 +24,25 @@ class RoomInventory {
         inventory.put("Suite Room", 1);
     }
 
-    public int getAvailability(String type) {
-        return inventory.getOrDefault(type, 0);
+    public int getAvailability(String roomType) {
+        return inventory.getOrDefault(roomType, 0);
     }
 
-    public void reduceRoom(String type) {
-        inventory.put(type, inventory.get(type) - 1);
+    public void decrement(String roomType) {
+        inventory.put(roomType, inventory.get(roomType) - 1);
     }
 
     public void displayInventory() {
-        System.out.println("\n--- Current Inventory ---");
-        for (String key : inventory.keySet()) {
-            System.out.println(key + " : " + inventory.get(key));
+        System.out.println("\n--- Inventory Status ---");
+        for (Map.Entry<String, Integer> entry : inventory.entrySet()) {
+            System.out.println(entry.getKey() + " : " + entry.getValue());
         }
     }
 }
 
 // -------------------- RESERVATION --------------------
 class Reservation {
+
     private String guestName;
     private String roomType;
 
@@ -83,7 +55,7 @@ class Reservation {
     public String getRoomType() { return roomType; }
 }
 
-// -------------------- QUEUE --------------------
+// -------------------- BOOKING QUEUE (FIFO) --------------------
 class BookingQueue {
 
     private Queue<Reservation> queue = new LinkedList<>();
@@ -93,8 +65,8 @@ class BookingQueue {
         System.out.println("Request added: " + r.getGuestName());
     }
 
-    public Reservation getNext() {
-        return queue.poll(); // FIFO
+    public Reservation dequeue() {
+        return queue.poll();
     }
 
     public boolean isEmpty() {
@@ -107,11 +79,11 @@ class BookingService {
 
     private RoomInventory inventory;
 
-    // Track allocated IDs globally (no duplicates)
+    // Track all allocated room IDs (global uniqueness)
     private Set<String> allocatedRoomIds = new HashSet<>();
 
-    // Map room type -> allocated IDs
-    private Map<String, Set<String>> roomAllocations = new HashMap<>();
+    // Track room type -> allocated IDs
+    private Map<String, Set<String>> allocations = new HashMap<>();
 
     public BookingService(RoomInventory inventory) {
         this.inventory = inventory;
@@ -119,86 +91,86 @@ class BookingService {
 
     public void processBookings(BookingQueue queue) {
 
-        System.out.println("\n--- Processing Bookings ---");
+        System.out.println("\n--- Processing Booking Requests ---");
 
         while (!queue.isEmpty()) {
 
-            Reservation req = queue.getNext();
-            String type = req.getRoomType();
+            Reservation request = queue.dequeue();
+            String roomType = request.getRoomType();
 
-            // Check availability
-            if (inventory.getAvailability(type) <= 0) {
-                System.out.println("Booking FAILED for " + req.getGuestName() +
-                        " (No rooms available)");
+            // Step 1: Check availability
+            if (inventory.getAvailability(roomType) <= 0) {
+                System.out.println("Booking FAILED for " + request.getGuestName()
+                        + " (No " + roomType + " available)");
                 continue;
             }
 
-            // Generate unique room ID
-            String roomId = generateRoomId(type);
+            // Step 2: Generate unique room ID
+            String roomId = generateRoomId(roomType);
 
-            // Ensure uniqueness using Set
+            // Step 3: Ensure uniqueness (Set)
             if (allocatedRoomIds.contains(roomId)) {
-                System.out.println("Duplicate ID detected! Skipping...");
+                System.out.println("Duplicate Room ID detected. Skipping...");
                 continue;
             }
 
-            // Atomic allocation
+            // Step 4: Atomic allocation
             allocatedRoomIds.add(roomId);
-            inventory.reduceRoom(type);
+            inventory.decrement(roomType);
 
-            roomAllocations.putIfAbsent(type, new HashSet<>());
-            roomAllocations.get(type).add(roomId);
+            allocations.putIfAbsent(roomType, new HashSet<>());
+            allocations.get(roomType).add(roomId);
 
-            // Confirmation
-            System.out.println("Booking CONFIRMED for " + req.getGuestName() +
-                    " | Room Type: " + type +
-                    " | Room ID: " + roomId);
+            // Step 5: Confirm reservation
+            System.out.println("Booking CONFIRMED -> Guest: " + request.getGuestName()
+                    + " | Room: " + roomType
+                    + " | Room ID: " + roomId);
         }
     }
 
-    // Simple ID generator
-    private String generateRoomId(String type) {
-        return type.substring(0, 2).toUpperCase() + "-" + UUID.randomUUID().toString().substring(0, 4);
+    // Generate unique room ID
+    private String generateRoomId(String roomType) {
+        return roomType.substring(0, 2).toUpperCase() + "-"
+                + UUID.randomUUID().toString().substring(0, 5);
     }
 
     public void displayAllocations() {
         System.out.println("\n--- Allocated Rooms ---");
-
-        for (String type : roomAllocations.keySet()) {
-            System.out.println(type + " -> " + roomAllocations.get(type));
+        for (Map.Entry<String, Set<String>> entry : allocations.entrySet()) {
+            System.out.println(entry.getKey() + " -> " + entry.getValue());
         }
     }
 }
 
-// -------------------- MAIN --------------------
+// -------------------- MAIN APPLICATION --------------------
 public class BookMyStay {
 
     public static void main(String[] args) {
 
         System.out.println("===== Book My Stay App =====");
 
-        // Inventory
+        // Initialize inventory
         RoomInventory inventory = new RoomInventory();
 
-        // Queue (FIFO)
+        // Initialize queue
         BookingQueue queue = new BookingQueue();
 
-        // Add requests
+        // Add booking requests (FIFO)
         queue.addRequest(new Reservation("Alice", "Single Room"));
         queue.addRequest(new Reservation("Bob", "Single Room"));
         queue.addRequest(new Reservation("Charlie", "Single Room")); // Should fail
         queue.addRequest(new Reservation("David", "Suite Room"));
 
-        // Booking Service
-        BookingService service = new BookingService(inventory);
+        // Booking service
+        BookingService bookingService = new BookingService(inventory);
 
         // Process bookings
-        service.processBookings(queue);
+        bookingService.processBookings(queue);
 
         // Display results
-        service.displayAllocations();
+        bookingService.displayAllocations();
         inventory.displayInventory();
 
-        System.out.println("\nAll bookings processed safely.");
+        System.out.println("\nAll bookings processed successfully.");
     }
 }
