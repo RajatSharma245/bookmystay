@@ -1,21 +1,22 @@
 /**
  * Book My Stay Application
  *
- * Use Case 10: Booking Cancellation & Inventory Rollback
- * - Cancel confirmed bookings safely
- * - Restore inventory and allocated room IDs
- * - Maintain booking history and prevent invalid cancellations
+ * Use Case 11: Concurrent Booking Simulation (Thread Safety)
+ * - Multiple guests submit booking requests concurrently
+ * - Thread-safe booking queue and inventory updates
+ * - Prevents double allocation and inconsistent state
  *
  * Author: YourName
  * Version: 1.0
  */
 
 import java.util.*;
+import java.util.concurrent.*;
 
-// -------------------- INVENTORY --------------------
+// -------------------- THREAD-SAFE INVENTORY --------------------
 class RoomInventory {
 
-    private Map<String, Integer> inventory = new HashMap<>();
+    private final Map<String, Integer> inventory = new HashMap<>();
 
     public RoomInventory() {
         inventory.put("Single Room", 2);
@@ -23,23 +24,24 @@ class RoomInventory {
         inventory.put("Suite Room", 1);
     }
 
-    public void increment(String roomType) {
+    // Synchronized decrement to ensure thread safety
+    public synchronized boolean allocate(String roomType) {
+        int available = inventory.getOrDefault(roomType, 0);
+        if (available > 0) {
+            inventory.put(roomType, available - 1);
+            return true;
+        }
+        return false;
+    }
+
+    // Synchronized increment for rollback or cancellation
+    public synchronized void release(String roomType) {
         inventory.put(roomType, inventory.getOrDefault(roomType, 0) + 1);
     }
 
-    public void decrement(String roomType) {
-        inventory.put(roomType, inventory.getOrDefault(roomType, 0) - 1);
-    }
-
-    public int getAvailability(String roomType) {
-        return inventory.getOrDefault(roomType, 0);
-    }
-
-    public void displayInventory() {
+    public synchronized void displayInventory() {
         System.out.println("\n--- Inventory Status ---");
-        for (Map.Entry<String, Integer> entry : inventory.entrySet()) {
-            System.out.println(entry.getKey() + " : " + entry.getValue());
-        }
+        inventory.forEach((type, count) -> System.out.println(type + ": " + count));
     }
 }
 
@@ -49,84 +51,52 @@ class Reservation {
     private String roomType;
     private String roomId;
 
-    public Reservation(String guestName, String roomType, String roomId) {
+    public Reservation(String guestName, String roomType) {
         this.guestName = guestName;
         this.roomType = roomType;
-        this.roomId = roomId;
     }
 
     public String getGuestName() { return guestName; }
     public String getRoomType() { return roomType; }
+    public void setRoomId(String roomId) { this.roomId = roomId; }
     public String getRoomId() { return roomId; }
 }
 
 // -------------------- BOOKING SERVICE --------------------
 class BookingService {
 
-    private RoomInventory inventory;
-    private Map<String, Reservation> confirmedBookings = new HashMap<>();
-    private Stack<String> rollbackStack = new Stack<>();
+    private final RoomInventory inventory;
+    private final Set<String> allocatedRoomIds = ConcurrentHashMap.newKeySet();
 
     public BookingService(RoomInventory inventory) {
         this.inventory = inventory;
     }
 
-    // Confirm a booking
-    public Reservation confirmBooking(String guestName, String roomType) {
+    public void processBooking(Reservation reservation) {
 
-        if (inventory.getAvailability(roomType) <= 0) {
-            System.out.println("Booking FAILED for " + guestName + ": No rooms available");
-            return null;
-        }
+        synchronized (this) {
+            // Attempt to allocate room
+            if (!inventory.allocate(reservation.getRoomType())) {
+                System.out.println("Booking FAILED for " + reservation.getGuestName()
+                        + ": No rooms available for " + reservation.getRoomType());
+                return;
+            }
 
-        // Generate unique room ID
-        String roomId = roomType.substring(0, 2).toUpperCase() + "-"
-                + UUID.randomUUID().toString().substring(0, 4);
+            // Generate unique room ID
+            String roomId = reservation.getRoomType().substring(0, 2).toUpperCase() + "-"
+                    + UUID.randomUUID().toString().substring(0, 4);
 
-        // Update inventory and track booking
-        inventory.decrement(roomType);
-        Reservation res = new Reservation(guestName, roomType, roomId);
-        confirmedBookings.put(roomId, res);
+            if (allocatedRoomIds.contains(roomId)) {
+                System.out.println("Booking FAILED: Duplicate Room ID detected");
+                inventory.release(reservation.getRoomType());
+                return;
+            }
 
-        // Track for rollback
-        rollbackStack.push(roomId);
+            allocatedRoomIds.add(roomId);
+            reservation.setRoomId(roomId);
 
-        System.out.println("Booking CONFIRMED -> " + guestName
-                + " | " + roomType + " | Room ID: " + roomId);
-
-        return res;
-    }
-
-    // Cancel booking by Room ID
-    public void cancelBooking(String roomId) {
-
-        if (!confirmedBookings.containsKey(roomId)) {
-            System.out.println("Cancellation FAILED: No booking found with Room ID " + roomId);
-            return;
-        }
-
-        Reservation res = confirmedBookings.get(roomId);
-
-        // Rollback: remove booking, restore inventory
-        confirmedBookings.remove(roomId);
-        inventory.increment(res.getRoomType());
-
-        // Remove from rollback stack safely
-        rollbackStack.remove(roomId);
-
-        System.out.println("Booking CANCELLED -> " + res.getGuestName()
-                + " | " + res.getRoomType() + " | Room ID: " + roomId);
-    }
-
-    public void displayConfirmedBookings() {
-        System.out.println("\n--- Confirmed Bookings ---");
-        if (confirmedBookings.isEmpty()) {
-            System.out.println("No confirmed bookings.");
-            return;
-        }
-        for (Reservation res : confirmedBookings.values()) {
-            System.out.println(res.getGuestName() + " | "
-                    + res.getRoomType() + " | Room ID: " + res.getRoomId());
+            System.out.println("Booking CONFIRMED -> " + reservation.getGuestName()
+                    + " | " + reservation.getRoomType() + " | Room ID: " + roomId);
         }
     }
 }
@@ -134,28 +104,33 @@ class BookingService {
 // -------------------- MAIN --------------------
 public class BookMyStay {
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws InterruptedException {
 
-        System.out.println("===== Book My Stay App =====");
+        System.out.println("===== Book My Stay App: Concurrent Booking Simulation =====");
 
         RoomInventory inventory = new RoomInventory();
         BookingService bookingService = new BookingService(inventory);
 
-        // Step 1: Confirm bookings
-        Reservation r1 = bookingService.confirmBooking("Alice", "Single Room");
-        Reservation r2 = bookingService.confirmBooking("Bob", "Double Room");
-        Reservation r3 = bookingService.confirmBooking("Charlie", "Suite Room");
+        // Simulate multiple guests submitting booking requests concurrently
+        List<Reservation> reservations = Arrays.asList(
+                new Reservation("Alice", "Single Room"),
+                new Reservation("Bob", "Single Room"),
+                new Reservation("Charlie", "Double Room"),
+                new Reservation("David", "Suite Room"),
+                new Reservation("Eve", "Single Room") // Overbooking case
+        );
 
-        bookingService.displayConfirmedBookings();
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+
+        for (Reservation res : reservations) {
+            executor.submit(() -> bookingService.processBooking(res));
+        }
+
+        // Shutdown executor and wait for threads to finish
+        executor.shutdown();
+        executor.awaitTermination(5, TimeUnit.SECONDS);
+
         inventory.displayInventory();
-
-        // Step 2: Cancel a booking
-        if (r2 != null) bookingService.cancelBooking(r2.getRoomId());
-
-        // Step 3: Attempt invalid cancellation
-        bookingService.cancelBooking("XX-1234"); // Non-existent room ID
-
-        bookingService.displayConfirmedBookings();
-        inventory.displayInventory();
+        System.out.println("\nAll concurrent bookings processed safely.");
     }
 }
