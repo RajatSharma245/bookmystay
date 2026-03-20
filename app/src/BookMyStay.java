@@ -1,17 +1,16 @@
 /**
  * Book My Stay Application
  *
- * Demonstrates Use Case 3:
- * - Centralized inventory using HashMap
- * - Encapsulation of inventory logic
- * - OOP principles (Abstraction, Inheritance, Polymorphism)
+ * Demonstrates Use Case 4:
+ * - Room search with read-only access
+ * - Separation of concerns (Search vs Inventory)
+ * - Filtering available rooms
  *
  * @author YourName
  * @version 1.0
  */
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 // Abstract Room Class
 abstract class Room {
@@ -41,82 +40,86 @@ abstract class Room {
     public abstract void displayRoomDetails();
 }
 
-// Single Room
+// Concrete Room Types
 class SingleRoom extends Room {
     public SingleRoom() {
         super("Single Room", 1, 2000.0);
     }
 
-    @Override
     public void displayRoomDetails() {
         System.out.println(getRoomType() + " | Beds: " + getNumberOfBeds() +
                 " | Price: ₹" + getPricePerNight());
     }
 }
 
-// Double Room
 class DoubleRoom extends Room {
     public DoubleRoom() {
         super("Double Room", 2, 3500.0);
     }
 
-    @Override
     public void displayRoomDetails() {
         System.out.println(getRoomType() + " | Beds: " + getNumberOfBeds() +
                 " | Price: ₹" + getPricePerNight());
     }
 }
 
-// Suite Room
 class SuiteRoom extends Room {
     public SuiteRoom() {
         super("Suite Room", 3, 6000.0);
     }
 
-    @Override
     public void displayRoomDetails() {
         System.out.println(getRoomType() + " | Beds: " + getNumberOfBeds() +
                 " | Price: ₹" + getPricePerNight());
     }
 }
 
-// Centralized Inventory Class
+// Centralized Inventory (State Holder)
 class RoomInventory {
 
     private Map<String, Integer> inventory;
 
-    // Constructor initializes inventory
     public RoomInventory() {
         inventory = new HashMap<>();
-
-        // Register room availability (Single source of truth)
         inventory.put("Single Room", 5);
         inventory.put("Double Room", 3);
-        inventory.put("Suite Room", 2);
+        inventory.put("Suite Room", 0); // Example: unavailable
     }
 
-    // Get availability
+    // Read-only access
     public int getAvailability(String roomType) {
         return inventory.getOrDefault(roomType, 0);
     }
 
-    // Update availability (controlled modification)
-    public void updateAvailability(String roomType, int change) {
-        int current = inventory.getOrDefault(roomType, 0);
-        int updated = current + change;
-
-        if (updated < 0) {
-            System.out.println("Cannot reduce below zero for " + roomType);
-        } else {
-            inventory.put(roomType, updated);
-        }
+    // Expose all inventory (read-only usage expected)
+    public Map<String, Integer> getAllInventory() {
+        return inventory;
     }
+}
 
-    // Display full inventory
-    public void displayInventory() {
-        System.out.println("\n--- Current Room Inventory ---");
-        for (Map.Entry<String, Integer> entry : inventory.entrySet()) {
-            System.out.println(entry.getKey() + " : " + entry.getValue());
+// Search Service (READ-ONLY)
+class RoomSearchService {
+
+    public void searchAvailableRooms(List<Room> rooms, RoomInventory inventory) {
+
+        System.out.println("\n--- Available Rooms ---");
+
+        boolean found = false;
+
+        for (Room room : rooms) {
+
+            int available = inventory.getAvailability(room.getRoomType());
+
+            // Defensive check: only show available rooms
+            if (available > 0) {
+                room.displayRoomDetails();
+                System.out.println("Available: " + available + "\n");
+                found = true;
+            }
+        }
+
+        if (!found) {
+            System.out.println("No rooms available at the moment.");
         }
     }
 }
@@ -128,33 +131,22 @@ public class BookMyStay {
 
         System.out.println("===== Welcome to Book My Stay App =====");
 
-        // Room objects (Polymorphism)
-        Room single = new SingleRoom();
-        Room dbl = new DoubleRoom();
-        Room suite = new SuiteRoom();
+        // Room objects
+        List<Room> rooms = new ArrayList<>();
+        rooms.add(new SingleRoom());
+        rooms.add(new DoubleRoom());
+        rooms.add(new SuiteRoom());
 
-        // Initialize centralized inventory
+        // Centralized inventory
         RoomInventory inventory = new RoomInventory();
 
-        // Display room details
-        System.out.println("\n--- Room Details ---");
-        single.displayRoomDetails();
-        dbl.displayRoomDetails();
-        suite.displayRoomDetails();
+        // Search service (read-only)
+        RoomSearchService searchService = new RoomSearchService();
 
-        // Display inventory
-        inventory.displayInventory();
+        // Perform search (no state change)
+        searchService.searchAvailableRooms(rooms, inventory);
 
-        // Simulate booking (update inventory)
-        System.out.println("\nBooking 1 Single Room...");
-        inventory.updateAvailability("Single Room", -1);
-
-        System.out.println("Cancelling 1 Suite Room...");
-        inventory.updateAvailability("Suite Room", +1);
-
-        // Display updated inventory
-        inventory.displayInventory();
-
-        System.out.println("\nThank you for using Book My Stay App!");
+        System.out.println("======================================");
+        System.out.println("Search completed successfully.");
     }
 }
